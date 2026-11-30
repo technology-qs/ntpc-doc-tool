@@ -154,11 +154,15 @@ async function extractZipAndDownloadEntries(zipUrl, currentDoc, folderName) {
       const base64 = await entry.async("base64");
       const extMatch = entry.name.match(/\.[a-zA-Z0-9]+$/);
       const ext = extMatch ? extMatch[0] : "";
-      count++;
-      const filename = `${BASE_FOLDER}/${folderName}/${sanitizeFilePart(
-        docNoKey,
-        40
-      )}_附件${count}${ext}`;
+      const originalBase = meaningfulAttachmentBaseName(entry.name);
+      let baseName;
+      if (originalBase) {
+        baseName = sanitizeFilePart(originalBase, 80);
+      } else {
+        count++;
+        baseName = `${sanitizeFilePart(docNoKey, 40)}_附件${count}`;
+      }
+      const filename = `${BASE_FOLDER}/${folderName}/${baseName}${ext}`;
 
       await chrome.downloads.download({
         url: `data:application/octet-stream;base64,${base64}`,
@@ -219,13 +223,19 @@ chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
       // 剛剛點的是「匯出PDF」，這個下載算本文
       finalName = `${BASE_FOLDER}/${folderName}/${fileBaseName}${ext}`;
     } else {
-      // 沒有收到「匯出PDF」的訊號，當作附件處理
-      const nextCount = (currentDoc.attachmentCount || 0) + 1;
-      finalName = `${BASE_FOLDER}/${folderName}/${sanitizeFilePart(
-        docNoKey,
-        40
-      )}_附件${nextCount}${ext}`;
-      await setState({ currentDoc: { ...currentDoc, attachmentCount: nextCount } });
+      // 沒有收到「匯出PDF」的訊號，當作附件處理：原檔名有意義就沿用，
+      // 沒有才用「{文號}_附件N」，編號只算用到這個命名的附件
+      const originalBase = meaningfulAttachmentBaseName(item.filename);
+      if (originalBase) {
+        finalName = `${BASE_FOLDER}/${folderName}/${sanitizeFilePart(originalBase, 80)}${ext}`;
+      } else {
+        const nextCount = (currentDoc.attachmentCount || 0) + 1;
+        finalName = `${BASE_FOLDER}/${folderName}/${sanitizeFilePart(
+          docNoKey,
+          40
+        )}_附件${nextCount}${ext}`;
+        await setState({ currentDoc: { ...currentDoc, attachmentCount: nextCount } });
+      }
     }
 
     console.log(

@@ -25,6 +25,36 @@ function refineSubjectFromBrackets(raw) {
   return core || raw;
 }
 
+// 附件如果伺服器本來就給了有意義的檔名（例如「研習報名表.docx」），就沿用
+// 原檔名；只有在原檔名看起來是系統亂給的（download、純數字流水號、hash/UUID、
+// 解碼失敗的亂碼等）才退回用「{文號}_附件N」命名（2026-11-30 老師回饋）。
+// 傳入含副檔名的檔名（可含路徑，會只取最後一段），回傳不含副檔名的原檔名；
+// 判斷為沒有意義時回傳空字串。
+function meaningfulAttachmentBaseName(filename) {
+  if (!filename) return "";
+  let name = String(filename).split(/[\\/]/).pop();
+  name = name.replace(/\.[a-zA-Z0-9]+$/, "");
+  // Chrome 遇到同名檔案時自動加的「 (1)」不算原檔名的一部分
+  name = name.replace(/\s*\(\d+\)$/, "").trim();
+  if (!name) return "";
+  // 解碼失敗：含替代字元，或 zip 用 Big5 存檔名、被當成 CP437 解出來的亂碼
+  // （只有拉丁擴充/框線字元、完全沒有中文字）
+  if (/�/.test(name)) return "";
+  if (/[À-ÿ─-▟]/.test(name) && !/[一-鿿]/.test(name)) return "";
+  // 沒有任何文字（只有數字、符號）：流水號、時間戳記之類
+  if (!/[A-Za-z一-鿿]/.test(name)) return "";
+  // hash / UUID
+  if (/^[0-9a-f_-]{16,}$/i.test(name)) return "";
+  // 系統預設名稱或下載程式本身的名稱
+  if (
+    /^(download|downloadfile|filedownload|getfile|file|attach|attachment|export|untitled|unnamed|noname|document|附件|未命名|未命名文件)[\s\d_-]*$/i.test(
+      name
+    )
+  )
+    return "";
+  return name;
+}
+
 function sanitizeFilePart(str, maxLen) {
   if (!str) return "未命名";
   let s = String(str).replace(/[\r\n\t]+/g, "").trim();
